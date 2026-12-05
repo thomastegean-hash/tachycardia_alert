@@ -1,0 +1,10 @@
+{
+  "description": "Monitor workout heart rate and blood oxygen in real time, receive personalized alerts, and follow guided recovery breathing to support safer training.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
