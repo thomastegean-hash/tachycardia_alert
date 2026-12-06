@@ -1,3 +1,11 @@
+import { Capacitor } from '@capacitor/core'
+import { LocalNotifications } from '@capacitor/local-notifications'
+import { requestLocationPermission } from './locationService'
+
+const ALERT_CHANNEL_ID = 'sports_alerts_critical'
+let nativeChannelReady = false
+let notificationIdCounter = 100
+
 /**
  * Audio & background-alert notifier for physiological anomalies.
  * Uses Web Audio API + HTMLAudioElement WAV fallback + Vibration API,
@@ -60,7 +68,7 @@ function createBeepWavDataUri(freqHz = 880, durationSec = 0.28): string {
 
 const ALARM_WAV_URI = createBeepWavDataUri(880, 0.28)
 
-/** Unlocks AudioContext and Notification permissions on a user gesture. */
+/** Unlocks AudioContext, native Android Notifications, Location, and Motion permissions on user gesture. */
 export function unlockAlertAudio(): void {
   try {
     const AudioContextCtor =
@@ -76,9 +84,39 @@ export function unlockAlertAudio(): void {
     // Ignore audio context restrictions
   }
 
+  // Request DeviceMotion/Gyroscope permission if supported by the WebView
+  const motionCtor = window.DeviceMotionEvent as unknown as {
+    requestPermission?: () => Promise<'granted' | 'denied'>
+  }
+  if (typeof motionCtor?.requestPermission === 'function') {
+    void motionCtor.requestPermission().catch(() => undefined)
+  }
+
+  // Request native Android Notification & Location permissions
+  if (Capacitor.isNativePlatform()) {
+    void LocalNotifications.requestPermissions()
+      .then(async (perm) => {
+        if (perm.display === 'granted' && !nativeChannelReady) {
+          await LocalNotifications.createChannel({
+            id: ALERT_CHANNEL_ID,
+            name: 'Critical Sports Alerts',
+            description: 'Tachycardia and fainting emergency alerts',
+            importance: 5,
+            visibility: 1,
+            vibration: true,
+          })
+          nativeChannelReady = true
+        }
+      })
+      .catch(() => undefined)
+    void requestLocationPermission()
+    return
+  }
+
   if ('Notification' in window && Notification.permission === 'default') {
     void Notification.requestPermission().catch(() => undefined)
   }
+  void requestLocationPermission()
 }
 
 function playSingleToneBurst(): void {
@@ -142,8 +180,21 @@ export function startAlertAlarm(title: string, body: string): void {
     }
   }
 
-  // Show system notification if granted (works when tab/WebView is backgrounded)
-  if ('Notification' in window && Notification.permission === 'granted') {
+  // Show native Android notification on Capacitor APK or Web Notification in browser
+  if (Capacitor.isNativePlatform()) {
+    notificationIdCounter += 1
+    void LocalNotifications.schedule({
+      notifications: [
+        {
+          id: notificationIdCounter,
+          title,
+          body,
+          channelId: ALERT_CHANNEL_ID,
+          schedule: { at: new Date(Date.now() + 50) },
+        },
+      ],
+    }).catch(() => undefined)
+  } else if ('Notification' in window && Notification.permission === 'granted') {
     try {
       new Notification(title, { body, tag: 'sports-alert-active', requireInteraction: true })
     } catch {

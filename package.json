@@ -7,6 +7,7 @@
     "dev": "vite",
     "demo:ws": "node demo-data/ws-server.mjs",
     "build": "vite build",
+    "build:android": "bash scripts/build-android.sh",
     "preview": "vite preview",
     "format": "oxfmt"
   },
@@ -14,6 +15,8 @@
     "@capacitor-community/sqlite": "^8.1.1",
     "@capacitor/android": "^9.0.0",
     "@capacitor/core": "^9.0.0",
+    "@capacitor/geolocation": "^9.0.0",
+    "@capacitor/local-notifications": "^9.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

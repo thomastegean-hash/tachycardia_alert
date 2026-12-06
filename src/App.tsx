@@ -38,6 +38,8 @@ import {
   unlockAlertAudio,
 } from './backend/audioNotifier'
 import { FallDetector, type ImuSample } from './backend/fallDetector'
+import { DemoStreamer } from './backend/demoStreamer'
+import { getCurrentLocationSnapshot } from './backend/locationService'
 
 type DataSourceMode = 'websocket' | 'ble'
 const DEV_CONFIG_KEY = 'sports_dev_config_v1'
@@ -290,13 +292,20 @@ export default function App() {
   const [faintingCountdown, setFaintingCountdown] = useState<number | null>(null)
   const [faintingNotified, setFaintingNotified] = useState(false)
   const [wsConnected, setWsConnected] = useState(false)
+  const [demoRunning, setDemoRunning] = useState(false)
   const [demoCountdown, setDemoCountdown] = useState<number | null>(null)
   const [sourceStatus, setSourceStatus] = useState<string>('Idle')
 
   const backendRef = useRef<TachycardiaBackend>(new TachycardiaBackend())
   const fallDetectorRef = useRef<FallDetector>(new FallDetector())
+  const demoStreamerRef = useRef<DemoStreamer>(new DemoStreamer())
   const wasAlertActiveRef = useRef(false)
   const lastTachycardiaAtRef = useRef<number>(0)
+  const faintingDeadlineRef = useRef<number | null>(null)
+  const latestVitalsRef = useRef<{ hr: number | null; spo2: number | null }>({
+    hr: null,
+    spo2: null,
+  })
   const wsRef = useRef<WebSocket | null>(null)
   const profileTapCountRef = useRef(0)
   const profileTapTimerRef = useRef<number | null>(null)
@@ -319,6 +328,7 @@ export default function App() {
   }, [dataSource, wsUrl, supramaxPct, fallSensitivity])
 
   useEffect(() => {
+    unlockAlertAudio()
     const unlockOnce = () => unlockAlertAudio()
     window.addEventListener('pointerdown', unlockOnce, { once: true })
     return () => window.removeEventListener('pointerdown', unlockOnce)
@@ -335,6 +345,7 @@ export default function App() {
 
   const phase = phases[phaseIndex]
   const liveHr = hrSeries.length > 0 ? hrSeries[hrSeries.length - 1] : null
+  latestVitalsRef.current = { hr: liveHr, spo2: liveSpo2 }
   const ageMaxHr = Math.round(computeAgeMaxHr(age, sex))
   const ceilingBpm = Math.round(computeSupramaxCeiling(ageMaxHr, 1 + supramaxPct / 100))
 
@@ -441,6 +452,7 @@ export default function App() {
 
   const triggerPossibleFaintingAlert = useCallback(async () => {
     unlockAlertAudio()
+    faintingDeadlineRef.current = Date.now() + 15_000
     setFaintingAlertActive(true)
     setFaintingNotified(false)
     setFaintingCountdown(15)
@@ -507,9 +519,15 @@ export default function App() {
   }, [triggerPossibleFaintingAlert])
 
   const dispatchFaintingToContacts = useCallback(async () => {
+    faintingDeadlineRef.current = null
     setFaintingCountdown(null)
     setFaintingNotified(true)
     const now = new Date()
+    const vitals = latestVitalsRef.current
+    const loc = await getCurrentLocationSnapshot()
+    const locationLine = loc
+      ? `\nLocation: ${loc.mapsUrl} (${loc.lat}, ${loc.lng})`
+      : '\nLocation: unavailable'
     await sendTelegramAlert({
       id: `faint-escalate-${now.getTime()}`,
       type: 'both',
@@ -517,26 +535,33 @@ export default function App() {
       badge: 'CRITICAL • POSSIBLE FAINTING',
       time: `Today, ${now.toTimeString().slice(0, 5)}`,
       title: 'POSSIBLE FAINTING — EMERGENCY ALERT',
-      detail:
-        'Fall detected during/after tachycardia attack. Check on athlete immediately!',
-      hr: liveHr ?? 180,
-      spo2: liveSpo2 ?? 94,
+      detail: `Fall detected during/after tachycardia attack. Check on athlete immediately!${locationLine}`,
+      hr: vitals.hr ?? 180,
+      spo2: vitals.spo2 ?? 94,
       recovery: 'Emergency contacts notified',
       createdAt: now.getTime(),
     })
-  }, [liveHr, liveSpo2])
+  }, [])
 
   useEffect(() => {
-    if (!faintingAlertActive || faintingCountdown === null) return
-    if (faintingCountdown <= 0) {
-      void dispatchFaintingToContacts()
-      return
-    }
-    const timer = window.setTimeout(() => {
-      setFaintingCountdown((prev) => (prev !== null ? prev - 1 : null))
-    }, 1000)
-    return () => window.clearTimeout(timer)
-  }, [dispatchFaintingToContacts, faintingAlertActive, faintingCountdown])
+    if (!faintingAlertActive) return
+
+    const interval = window.setInterval(() => {
+      const deadline = faintingDeadlineRef.current
+      if (deadline === null) return
+
+      const remainingSec = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
+      setFaintingCountdown(remainingSec)
+
+      if (remainingSec <= 0) {
+        faintingDeadlineRef.current = null
+        window.clearInterval(interval)
+        void dispatchFaintingToContacts()
+      }
+    }, 250)
+
+    return () => window.clearInterval(interval)
+  }, [dispatchFaintingToContacts, faintingAlertActive])
 
   const startRecoveryFromLive = () => {
     setActiveTab('Alerts')
@@ -575,6 +600,7 @@ export default function App() {
         : 'Waiting for incoming sensor telemetry (window.pushTelemetry).'
 
   const handleDismissAlert = async () => {
+    faintingDeadlineRef.current = null
     setDismissed(true)
     setFaintingAlertActive(false)
     setFaintingCountdown(null)
@@ -655,15 +681,26 @@ export default function App() {
     if (demoCountdown <= 0) {
       setDemoCountdown(null)
       setActiveTab('Live')
-      toggleWebSocket('ws://localhost:8000/ws/telemetry')
+      setDemoRunning(true)
+      setSourceStatus('Offline Demo running (1,799 MIT-BIH samples)')
+      demoStreamerRef.current.start((sample) => {
+        void handleTelemetry(sample)
+      })
       return
     }
-    setSourceStatus(`Demo WebSocket starting in ${demoCountdown}s...`)
+    setSourceStatus(`Offline Demo starting in ${demoCountdown}s...`)
     const timer = window.setTimeout(() => {
       setDemoCountdown((prev) => (prev !== null ? prev - 1 : null))
     }, 1000)
     return () => window.clearTimeout(timer)
-  }, [demoCountdown])
+  }, [demoCountdown, handleTelemetry])
+
+  useEffect(() => {
+    const streamer = demoStreamerRef.current
+    return () => {
+      streamer.stop()
+    }
+  }, [])
 
   const connectBleSensor = async () => {
     const nav = navigator as Navigator & {
@@ -1344,32 +1381,35 @@ export default function App() {
                         <Button className="primary-button" onClick={() => toggleWebSocket()}>
                           {wsConnected ? 'Disconnect WebSocket' : 'Connect WebSocket'}
                         </Button>
-                        <Button
-                          className="primary-button"
-                          onClick={() => {
-                            unlockAlertAudio()
-                            if (wsConnected) {
-                              toggleWebSocket()
-                            } else if (demoCountdown !== null) {
-                              setDemoCountdown(null)
-                              setSourceStatus('Demo countdown cancelled')
-                            } else {
-                              setDemoCountdown(15)
-                            }
-                          }}
-                        >
-                          {wsConnected
-                            ? 'Stop Demo WebSocket'
-                            : demoCountdown !== null
-                              ? `Cancel Demo (${demoCountdown}s)`
-                              : 'Run Demo WebSocket (15s)'}
-                        </Button>
                       </>
                     ) : (
                       <Button className="primary-button" onClick={() => void connectBleSensor()}>
                         Connect BLE HR Sensor
                       </Button>
                     )}
+
+                    <Button
+                      className="primary-button"
+                      onClick={() => {
+                        unlockAlertAudio()
+                        if (demoRunning) {
+                          demoStreamerRef.current.stop()
+                          setDemoRunning(false)
+                          setSourceStatus('Offline Demo stopped')
+                        } else if (demoCountdown !== null) {
+                          setDemoCountdown(null)
+                          setSourceStatus('Demo countdown cancelled')
+                        } else {
+                          setDemoCountdown(15)
+                        }
+                      }}
+                    >
+                      {demoRunning
+                        ? 'Stop Packaged Demo'
+                        : demoCountdown !== null
+                          ? `Cancel Demo (${demoCountdown}s)`
+                          : 'Run Packaged Demo (15s)'}
+                    </Button>
 
                     <div className="profile-menu-label">
                       <span>Trigger Threshold (+% HRmax)</span>

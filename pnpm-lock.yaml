@@ -17,6 +17,12 @@ importers:
       '@capacitor/core':
         specifier: ^9.0.0
         version: 9.0.0
+      '@capacitor/geolocation':
+        specifier: ^9.0.0
+        version: 9.0.0(@capacitor/core@9.0.0)
+      '@capacitor/local-notifications':
+        specifier: ^9.0.0
+        version: 9.0.0(@capacitor/core@9.0.0)
       react:
         specifier: ^19.0.0
         version: 19.2.4
@@ -78,6 +84,19 @@ packages:
 
   '@capacitor/core@9.0.0':
     resolution: {integrity: sha512-LbXWyB/KpqpKUxabIkhEK7KRjkNXaX8IBwm5zQyCpDbL2FAS6XNGmfyoSl+X6Mg4+z5XUYJXWYO3GAVx5QZRMQ==}
+
+  '@capacitor/geolocation@9.0.0':
+    resolution: {integrity: sha512-ii1GpUdW6FwmBjyHWhHmOm/lrt4F0k697WC0bcC1yAwM2V7uvvWhAHQfxHSDYxcs1xG7oreb2A8eGlJhtmbRHg==}
+    peerDependencies:
+      '@capacitor/core': '>=9.0.0'
+
+  '@capacitor/local-notifications@9.0.0':
+    resolution: {integrity: sha512-yWewzHPjC/RK6Uw/plFL94p5mUCS9is3SdEhBXnqBnq7VPyzzTq+IhUR28iFeEWNpQFMuvuN0rQF4WKBuMTeNw==}
+    peerDependencies:
+      '@capacitor/core': '>=9.0.0'
+
+  '@capacitor/synapse@1.0.4':
+    resolution: {integrity: sha512-/C1FUo8/OkKuAT4nCIu/34ny9siNHr9qtFezu4kxm6GY1wNFxrCFWjfYx5C1tUhVGz3fxBABegupkpjXvjCHrw==}
 
   '@emnapi/core@1.11.1':
     resolution: {integrity: sha512-RSvbQmHzdKzNsLYa/wHrbc3KN4sYLKAdPZxqiM2HATqv/SBk2/ENSHpvXGaLOMcsAyz0poEGqkmmKYG3OWiJEQ==}
@@ -1166,6 +1185,17 @@ snapshots:
   '@capacitor/core@9.0.0':
     dependencies:
       tslib: 2.8.1
+
+  '@capacitor/geolocation@9.0.0(@capacitor/core@9.0.0)':
+    dependencies:
+      '@capacitor/core': 9.0.0
+      '@capacitor/synapse': 1.0.4
+
+  '@capacitor/local-notifications@9.0.0(@capacitor/core@9.0.0)':
+    dependencies:
+      '@capacitor/core': 9.0.0
+
+  '@capacitor/synapse@1.0.4': {}
 
   '@emnapi/core@1.11.1':
     dependencies:
